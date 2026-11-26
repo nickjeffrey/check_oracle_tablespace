@@ -5,6 +5,8 @@
 # ----------
 # 2026-10-27	njeffrey	Script created
 # 2026-11-11	njeffrey	Remove any line breaks from $RESULT variable
+# 2026-11-26	njeffrey	Add --verbose=yes parameter for debugging
+# 2026-11-26	njeffrey	Insert a leading zero if USED_PCT returns something like ".1" instead of "0.1"
 
 
 # NOTES
@@ -87,7 +89,7 @@ SERVICE_NAME=""
 VIEW_NAME=""
 WARNING_THRESHOLD=80
 CRITICAL_THRESHOLD=90
-
+VERBOSE=no
 
 # Define Nagios return codes
 OK=0
@@ -99,6 +101,10 @@ UNKNOWN=3
 # Parse command-line arguments
 for ARG in "$@"; do
    case "$ARG" in
+      --verbose=*)
+         VERBOSE="yes"
+         echo "--verbose=yes parameter provided, will provide verbose output."
+         ;;
       --username=*)
          ORACLE_USER="${ARG#*=}"
          ;;
@@ -124,7 +130,7 @@ for ARG in "$@"; do
          CRITICAL_THRESHOLD="${ARG#*=}"
          ;;
       --help)
-         echo "Usage: $0 --username=USER --password=PASSWORD --hostaddress=HOST [--port=PORT] --service=SERVICE --view=VIEW [--warning=N] [--critical=N]"
+         echo "Usage: $0 --username=USER --password=PASSWORD --hostaddress=HOST [--port=PORT] --service=SERVICE --view=VIEW [--warning=N] [--critical=N] --verbose=yes"
          exit $OK
          ;;
       *)
@@ -190,7 +196,10 @@ CONNECT_STRING="//${HOSTADDRESS}:${PORT}/${SERVICE_NAME}"
 
 # Construct SQL query
 SQL_QUERY="SELECT TABLESPACE_NAME || ',' || USED_PCT FROM ${VIEW_NAME}"
-
+if [[ "$VERBOSE" == "yes" ]]; then
+   echo '---------------'
+   echo "SQL_QUERY is: $SQL_QUERY"
+fi
 
 # Execute Oracle SQL query
 RESULT=$(sqlplus -s -L /nolog 2>&1 <<EOF
@@ -222,6 +231,12 @@ if [ "$RC" -ne 0 ] || echo "$RESULT" | grep -Eq 'ORA-|SP2-|TNS-'; then
    exit $UNKNOWN
 fi
 
+if [[ "$VERBOSE" == "yes" ]]; then
+   echo '---------------'
+   echo "RESULT of SQL_QUERY is:"
+   echo "$RESULT"
+   echo '---------------'
+fi
 
 STATUS=$OK
 MESSAGE=""
@@ -240,6 +255,11 @@ while IFS=',' read -r TABLESPACE USED_PCT; do
    # Remove whitespace
    TABLESPACE=$(echo "$TABLESPACE" | xargs)
    USED_PCT=$(echo "$USED_PCT" | tr -d '[:space:]')
+   #
+   # Insert leading zero if required, in case we get back a number like ".1" instead of "0.1"
+   if [[ "$USED_PCT" == .* ]]; then
+      USED_PCT="0${USED_PCT}"
+   fi
    #
    # Validate numeric result
    if ! [[ "$USED_PCT" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
